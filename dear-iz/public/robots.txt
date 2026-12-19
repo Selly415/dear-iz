@@ -2,3 +2,8 @@ User-agent: *
 Allow: /
 Disallow: /to/
 Disallow: /moments
+Disallow: /admin
+Disallow: /friends
+Disallow: /g/
+Disallow: /add/
+Disallow: /join/

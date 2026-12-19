@@ -4,6 +4,8 @@ import { h, setMeta } from './dom.js';
 import { IZ_PALETTE, HEX, FALLBACK_REVEAL_AT } from './config.js';
 import { saveResultImage } from './share-image.js';
 import { startRolling } from './rolling.js';
+import { viewAdmin } from './admin.js';
+import { viewFriends, viewGroup, noticeBlock } from './friends.js';
 
 const app = document.getElementById('app');
 const timers = new Set();
@@ -15,7 +17,11 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // /             홈 (우체통 만들기 · 내 우체통)
 // /to/:slug     DEAR LETTER (친구가 편지 + IZ PALETTE 보내기)
 // /moments      IZ MOMENTS (1월 1일부터, 만든 사람만)
-function route() {
+// /friends      IZ FRIENDS (친구·그룹·선물)
+// /g/:id        그룹 화면
+// /add/:code    친구 신청 링크      /join/:code  그룹 초대 링크
+// /admin        관리자 패널 (⚙️)
+export function route() {
   for (const t of timers) clearInterval(t);
   timers.clear();
   const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -23,6 +29,11 @@ function route() {
   if (path === '/') return viewHome();
   if ((m = path.match(/^\/to\/([A-Za-z0-9]{4,32})$/))) return viewLetter(m[1]);
   if (path === '/moments') return viewMoments();
+  if (path === '/friends') return viewFriends();
+  if ((m = path.match(/^\/add\/([A-Za-z0-9]{4,12})$/))) return viewFriends({ addCode: m[1] });
+  if ((m = path.match(/^\/join\/([A-Za-z0-9]{4,12})$/))) return viewFriends({ joinCode: m[1] });
+  if ((m = path.match(/^\/g\/([0-9a-f-]{36})$/))) return viewGroup(m[1]);
+  if (path === '/admin') return viewAdmin();
   return viewNotFound();
 }
 
@@ -43,19 +54,22 @@ document.addEventListener('click', (e) => {
 /* ------------------------------------------------------------------ */
 /* 공통 UI                                                             */
 /* ------------------------------------------------------------------ */
-function render(...content) {
+export function render(...content) {
+  const path = location.pathname;
   app.replaceChildren(
     h('header', { class: 'top' },
+      h('a', { href: '/friends', 'data-link': true, class: `icon-btn ${/^\/(friends|g\/|add\/|join\/)/.test(path) ? 'on' : ''}`, 'aria-label': 'IZ FRIENDS 친구·그룹' }, '👥'),
       h('a', { href: '/', 'data-link': true, class: 'logo', 'aria-label': 'DEAR IZ 홈' },
-        h('span', { class: 'gift', 'aria-hidden': 'true' }, '🎁'), ' DEAR IZ')),
+        h('span', { class: 'gift', 'aria-hidden': 'true' }, '🎁'), ' DEAR IZ'),
+      h('a', { href: '/admin', 'data-link': true, class: `icon-btn ${path === '/admin' ? 'on' : ''}`, 'aria-label': '관리자 설정' }, '⚙️')),
     h('main', { class: 'page' }, ...content),
     h('footer', { class: 'foot' }, 'DEAR IZ · 12월의 마지막 편지'),
   );
 }
 
-const loading = () => render(h('div', { class: 'loading', role: 'status' }, h('span', { class: 'gift bounce' }, '🎁'), '불러오는 중…'));
+export const loading = () => render(h('div', { class: 'loading', role: 'status' }, h('span', { class: 'gift bounce' }, '🎁'), '불러오는 중…'));
 
-function errorView(err, retry) {
+export function errorView(err, retry) {
   console.error(err);
   render(
     h('section', { class: 'card center' },
@@ -67,21 +81,21 @@ function errorView(err, retry) {
   );
 }
 
-function friendlyError(err) {
+export function friendlyError(err) {
   const msg = String(err?.message || err || '');
   if (/anonymous/i.test(msg)) return 'Supabase에서 익명 로그인(Anonymous sign-ins)이 꺼져 있어요. 관리자에게 알려주세요.';
   if (/fetch|network/i.test(msg)) return '인터넷 연결을 확인하고 다시 시도해 주세요.';
   return '잠시 후 다시 시도해 주세요.';
 }
 
-function toast(text) {
+export function toast(text) {
   const t = h('div', { class: 'toast', role: 'status' }, text);
   document.body.append(t);
   setTimeout(() => t.classList.add('show'), 10);
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 2200);
 }
 
-function every(ms, fn) {
+export function every(ms, fn) {
   const id = setInterval(fn, ms);
   timers.add(id);
   return id;
@@ -123,7 +137,7 @@ async function getMailbox(slug) {
   return data?.[0] || null;
 }
 
-async function getMyBox() {
+export async function getMyBox() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return null;
   const { data, error } = await sb.from('mailboxes').select('id,slug,title').maybeSingle();
@@ -167,6 +181,13 @@ function openExternal() {
   }
 }
 
+function friendsCta() {
+  return h('a', { class: 'cta card', href: '/friends', 'data-link': true },
+    h('span', { class: 'cta-emoji', 'aria-hidden': 'true' }, '👥'),
+    h('span', null, h('b', null, 'IZ FRIENDS'), h('span', null, '친구·그룹과 선물이랑 쪽지 주고받기')),
+    h('span', { class: 'cta-arrow', 'aria-hidden': 'true' }, '→'));
+}
+
 /* ------------------------------------------------------------------ */
 /* 홈: 우체통 만들기 / 내 우체통                                        */
 /* ------------------------------------------------------------------ */
@@ -184,6 +205,7 @@ async function viewHome() {
 }
 
 function viewCreate(revealAt) {
+  const notices = noticeBlock();
   if (isRevealed(revealAt)) {
     return render(
       h('section', { class: 'hero' },
@@ -243,7 +265,9 @@ function viewCreate(revealAt) {
     isInAppBrowser() && h('div', { class: 'warn' },
       h('p', null, '앱 안의 브라우저에서는 나중에 우체통을 못 열 수도 있어요. Safari나 Chrome에서 만들어 주세요.'),
       h('button', { class: 'btn small', type: 'button', onclick: openExternal }, '다른 브라우저로 열기')),
+    notices,
     form,
+    friendsCta(),
     h('ol', { class: 'steps' },
       h('li', null, h('b', null, '우체통 만들기'), h('span', null, '이름만 쓰면 끝')),
       h('li', null, h('b', null, 'DEAR LETTER'), h('span', null, '친구들이 편지와 색을 보내요')),
@@ -290,6 +314,7 @@ async function viewMyBox(box, { fresh = false } = {}) {
 
   render(
     fresh && h('p', { class: 'pill center-block' }, '🎉 우체통이 만들어졌어요'),
+    noticeBlock(),
     h('section', { class: 'mailbox card center' },
       h('p', { class: 'eyebrow' }, 'TO.'),
       h('h1', { class: 'owner' }, box.title),
@@ -305,6 +330,7 @@ async function viewMyBox(box, { fresh = false } = {}) {
         h('button', { class: 'btn', onclick: copy }, '링크 복사'),
         h('button', { class: 'btn primary', onclick: share }, '공유하기')),
     ),
+    friendsCta(),
     h('div', { class: 'warn' },
       h('p', null, h('b', null, '꼭 기억해 주세요. '),
         '1월 1일에 ', h('b', null, '지금 이 브라우저'), '로 DEAR IZ에 다시 들어와야 IZ MOMENTS를 열 수 있어요. 방문 기록이나 사이트 데이터를 지우면 열 수 없어요.')),
@@ -530,7 +556,7 @@ async function viewMoments(attempt = 0) {
   requestAnimationFrame(start);
 }
 
-function viewNotFound(title = '페이지를 찾을 수 없어요', desc = '주소를 다시 확인해 주세요.') {
+export function viewNotFound(title = '페이지를 찾을 수 없어요', desc = '주소를 다시 확인해 주세요.') {
   setMeta(title);
   render(
     h('section', { class: 'card center' },
