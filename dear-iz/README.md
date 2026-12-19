@@ -1,0 +1,54 @@
+# DEAR IZ 🎁
+
+친구들이 보낸 편지(DEAR LETTER)와 색(IZ PALETTE)이 모여, 1월 1일 0시에 IZ MOMENTS로 열리는 연말 우체통.
+
+## 1. Supabase 준비 (한 번만)
+1. SQL Editor에 `supabase-schema.sql` 전체를 붙여 넣고 실행
+   - **이전 버전 스키마를 이미 실행했다면** `supabase-migration-02-one-letter.sql`만 추가로 실행 (한 브라우저당 편지 한 통)
+2. Authentication → Sign In / Providers → **Allow anonymous sign-ins** 켜기
+   (선택) 같은 화면의 CAPTCHA 보호를 켜면 익명 계정 남발을 막을 수 있어요
+
+## 2. Cloudflare Pages 배포
+1. 이 폴더를 GitHub 저장소로 올리기
+2. Cloudflare → Workers & Pages → Create → Pages → 저장소 연결
+3. 빌드 설정
+   - Framework preset: None (또는 Vite)
+   - Build command: `npm run build`
+   - Build output directory: `dist`
+   - 환경변수 `NODE_VERSION` = `20`
+4. 배포 후 Supabase → Authentication → URL Configuration의 Site URL에 배포 주소(예: https://dear-iz.pages.dev) 넣기
+
+`functions/_middleware.js`는 자동으로 함께 배포돼요. 하는 일:
+- 카카오톡·인스타 공유 미리보기 이미지 주소를 실제 도메인으로 바꿈
+- `/to/우체통` 링크 미리보기 제목을 "Dear ○○ 🎁 DEAR IZ"로 바꿈
+- 개인 우체통·IZ MOMENTS 페이지는 검색엔진에 노출 안 되게 noindex
+
+## 3. 로컬 실행
+```
+npm install
+npm run dev
+```
+
+## 테스트로 공개 화면 미리 보기
+SQL Editor에서
+```
+update app_config set reveal_at = now() + interval '1 minute';
+```
+끝나면 반드시 되돌리기
+```
+update app_config set reveal_at = '2027-01-01 00:00:00+09';
+```
+
+## 구조
+- `/` 홈: 우체통 만들기 → 내 우체통 (링크 공유, 도착 편지 수, 카운트다운)
+- `/to/:slug` DEAR LETTER: 편지 + IZ PALETTE 12색 중 하나
+- `/moments` IZ MOMENTS: 1월 1일부터, 만든 브라우저에서만. 가장 많이 받은 색이 나의 IZ 색
+
+IZ PALETTE 색을 바꾸려면 `src/config.js`와 DB `iz_palette` 테이블을 함께 바꾸세요.
+
+선물상자 아이콘·공유 이미지의 그림: Noto Emoji (Google, Apache 2.0)
+글꼴: 그리운 프롬솔(그리운, 눈누 웹폰트 · 파일 수정/판매 금지), DM Serif Display(OFL), Pretendard(OFL)
+
+## 한 브라우저당 편지 한 통
+브라우저마다 무작위 기기 ID를 만들어 편지와 함께 저장하고, DB에서 (우체통, 기기 ID)가 겹치면 거절해요.
+로그인이 없는 구조라 시크릿 창·다른 기기에서는 또 보낼 수 있어요.
