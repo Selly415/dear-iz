@@ -517,8 +517,13 @@ body[data-skin="snow"] .notice { background: #FFF; border-color: #8EB6DE; }
 .btn.danger-fill { background: #C8102E; border-color: #C8102E; color: #fff; }
 .user-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .user-table th { text-align: left; font-weight: 400; font-size: 15px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
-.user-table th:not(:first-child), .user-table td.num { text-align: right; width: 54px; }
+.user-table th.num, .user-table td.num { text-align: right; width: 54px; }
+.user-table th { text-align: left; }
+.u-meta { white-space: nowrap; }
 .user-table td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 19px; }
 .user-table td.num { font-size: 22px; }
 .u-name { font-size: 19px; }
 .u-meta { display: block; font-size: 14px; color: var(--muted); }
+.search-row { margin-top: 12px; }
+.search-row input { padding: 12px 16px; }
+.user-table th.rank, .user-table td.rank { width: 30px; text-align: left; color: var(--muted); font-size: 16px; }

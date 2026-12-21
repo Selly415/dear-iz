@@ -123,22 +123,57 @@ function alertsPane(token, flags) {
 }
 
 /* ---------------- 사용자 ---------------- */
+// 받은 편지 많은 순 · 이름 검색 (편지 수가 같으면 친구 많은 순 → 먼저 만든 순)
 function usersPane(users) {
+  const name = (u) => u.mailbox_title || u.nickname || '(이름 없음)';
+  const sorted = users.slice().sort((a, b) =>
+    Number(b.letters) - Number(a.letters) ||
+    Number(b.friends) - Number(a.friends) ||
+    new Date(a.created_at) - new Date(b.created_at));
   const totalLetters = users.reduce((a, u) => a + Number(u.letters), 0);
+
+  const count = h('p', { class: 'label' }, `사용자 ${users.length}명`);
+  const empty = h('p', { class: 'muted', style: { display: 'none', marginTop: '10px' } }, '검색 결과가 없어요.');
+  const rows = sorted.map((u, i) => {
+    const tr = h('tr', null,
+      h('td', { class: 'rank' }, i + 1),
+      h('td', null,
+        h('span', { class: 'u-name' }, name(u)),
+        h('span', { class: 'u-meta' }, `${u.mailbox_title ? '📮 우체통' : '👥 친구만'} · ${fmt(u.created_at)}`)),
+      h('td', { class: 'num' }, u.mailbox_title ? u.letters : '-'),
+      h('td', { class: 'num' }, u.friends));
+    // 우체통 이름과 친구용 이름 둘 다로 찾을 수 있게 (화면에는 하나만)
+    tr.dataset.q = `${u.mailbox_title || ''} ${u.nickname || ''}`.toLowerCase();
+    return tr;
+  });
+
+  const search = h('input', {
+    type: 'search', placeholder: '이름으로 검색', 'aria-label': '사용자 이름 검색', enterkeyhint: 'search',
+    oninput: () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      for (const tr of rows) {
+        const hit = !q || tr.dataset.q.includes(q);
+        tr.style.display = hit ? '' : 'none';
+        if (hit) shown++;
+      }
+      count.textContent = q ? `검색 결과 ${shown}명 / 전체 ${users.length}명` : `사용자 ${users.length}명`;
+      empty.style.display = shown ? 'none' : '';
+    },
+  });
+
   return h('section', { class: 'card' },
-    h('p', { class: 'label' }, `사용자 ${users.length}명`),
-    h('p', { class: 'muted small' }, `받은 편지 합계 ${totalLetters}통 · 편지 내용과 색은 볼 수 없어요.`),
+    count,
+    h('p', { class: 'muted small' }, `받은 편지 합계 ${totalLetters}통 · 편지 많은 순 · 편지 내용과 색은 볼 수 없어요.`),
     users.length === 0
       ? h('p', { class: 'muted' }, '아직 없어요.')
-      : h('table', { class: 'user-table' },
-          h('thead', null, h('tr', null, h('th', null, '이름'), h('th', null, '편지'), h('th', null, '친구'))),
-          h('tbody', null, users.map((u) => h('tr', null,
-            h('td', null,
-              h('span', { class: 'u-name' }, u.mailbox_title || u.nickname || '(이름 없음)'),
-              u.mailbox_title && u.nickname && u.nickname !== u.mailbox_title && h('span', { class: 'muted small' }, ` · 친구용 ${u.nickname}`),
-              h('span', { class: 'u-meta' }, `${u.mailbox_title ? '📮 우체통' : '👥 친구만'} · ${fmt(u.created_at)}`)),
-            h('td', { class: 'num' }, u.mailbox_title ? u.letters : '-'),
-            h('td', { class: 'num' }, u.friends))))));
+      : [
+          h('div', { class: 'search-row' }, search),
+          h('table', { class: 'user-table' },
+            h('thead', null, h('tr', null, h('th', { class: 'rank' }, '#'), h('th', null, '이름'), h('th', { class: 'num' }, '편지'), h('th', { class: 'num' }, '친구'))),
+            h('tbody', null, rows)),
+          empty,
+        ]);
 }
 
 /* ---------------- 공지 ---------------- */
