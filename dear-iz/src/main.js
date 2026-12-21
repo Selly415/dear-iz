@@ -4,8 +4,9 @@ import { h, setMeta } from './dom.js';
 import { IZ_PALETTE, HEX, FALLBACK_REVEAL_AT } from './config.js';
 import { saveResultImage } from './share-image.js';
 import { startRolling } from './rolling.js';
-import { viewAdmin } from './admin.js';
-import { viewFriends, viewGroup, noticeBlock } from './friends.js';
+import { openDrawer, getSkin, applySkin } from './drawer.js';
+import { viewAdmin, adminBadgeCount } from './admin.js';
+import { viewFriends, noticeBlock } from './friends.js';
 
 const app = document.getElementById('app');
 const timers = new Set();
@@ -18,8 +19,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // /to/:slug     DEAR LETTER (친구가 편지 + IZ PALETTE 보내기)
 // /moments      IZ MOMENTS (1월 1일부터, 만든 사람만)
 // /friends      IZ FRIENDS (친구·그룹·선물)
-// /g/:id        그룹 화면
-// /add/:code    친구 신청 링크      /join/:code  그룹 초대 링크
+// /add/:code    친구 신청 링크
 // /admin        관리자 패널 (⚙️)
 export function route() {
   for (const t of timers) clearInterval(t);
@@ -31,8 +31,8 @@ export function route() {
   if (path === '/moments') return viewMoments();
   if (path === '/friends') return viewFriends();
   if ((m = path.match(/^\/add\/([A-Za-z0-9]{4,12})$/))) return viewFriends({ addCode: m[1] });
-  if ((m = path.match(/^\/join\/([A-Za-z0-9]{4,12})$/))) return viewFriends({ joinCode: m[1] });
-  if ((m = path.match(/^\/g\/([0-9a-f-]{36})$/))) return viewGroup(m[1]);
+  // 그룹 기능은 없어짐 → 예전 그룹 링크는 친구 화면으로
+  if (/^\/(join|g)\//.test(path)) return nav('/friends', { replace: true });
   if (path === '/admin') return viewAdmin();
   return viewNotFound();
 }
@@ -56,12 +56,15 @@ document.addEventListener('click', (e) => {
 /* ------------------------------------------------------------------ */
 export function render(...content) {
   const path = location.pathname;
+  const adminBtn = h('a', { href: '/admin', 'data-link': true, class: `icon-btn ${path === '/admin' ? 'on' : ''}`, 'aria-label': '관리자 설정' }, '⚙️');
+  // 관리자로 로그인한 탭이면 확인 안 한 욕설 알림이 있을 때 빨간 점
+  adminBadgeCount().then((n) => { if (n > 0) { adminBtn.append(h('span', { class: 'badge' }, n > 99 ? '99+' : String(n))); adminBtn.setAttribute('aria-label', `관리자 설정, 욕설 알림 ${n}개`); } });
   app.replaceChildren(
     h('header', { class: 'top' },
-      h('a', { href: '/friends', 'data-link': true, class: `icon-btn ${/^\/(friends|g\/|add\/|join\/)/.test(path) ? 'on' : ''}`, 'aria-label': 'IZ FRIENDS 친구·그룹' }, '👥'),
+      h('button', { type: 'button', class: 'icon-btn menu-btn', 'aria-label': '메뉴 열기 (스킨·이름 바꾸기)', onclick: openDrawer }, h('span', { 'aria-hidden': 'true' }, '☰')),
       h('a', { href: '/', 'data-link': true, class: 'logo', 'aria-label': 'DEAR IZ 홈' },
         h('span', { class: 'gift', 'aria-hidden': 'true' }, '🎁'), ' DEAR IZ'),
-      h('a', { href: '/admin', 'data-link': true, class: `icon-btn ${path === '/admin' ? 'on' : ''}`, 'aria-label': '관리자 설정' }, '⚙️')),
+      adminBtn),
     h('main', { class: 'page' }, ...content),
     h('footer', { class: 'foot' }, 'DEAR IZ · 12월의 마지막 편지'),
   );
@@ -184,7 +187,7 @@ function openExternal() {
 function friendsCta() {
   return h('a', { class: 'cta card', href: '/friends', 'data-link': true },
     h('span', { class: 'cta-emoji', 'aria-hidden': 'true' }, '👥'),
-    h('span', null, h('b', null, 'IZ FRIENDS'), h('span', null, '친구·그룹과 선물이랑 쪽지 주고받기')),
+    h('span', null, h('b', null, 'IZ FRIENDS'), h('span', null, '친구 신청하고 친구 우체통에 바로 편지 쓰기')),
     h('span', { class: 'cta-arrow', 'aria-hidden': 'true' }, '→'));
 }
 
@@ -399,7 +402,11 @@ async function viewLetter(slug) {
       send.textContent = '편지 보내기';
       validate();
       if (error.code === '23505') { markSent(slug, chosen); return viewSent(box, slug, chosen, { already: true }); } // 이미 보냄
-      if (error.code === '42501') return viewLetter(slug); // 마감됨
+      if (error.code === '42501') {
+        // 마감이 아니라면 관리자가 차단한 브라우저
+        if (!isRevealed(box.reveal_at)) return viewBlocked();
+        return viewLetter(slug);
+      }
       return toast(friendlyError(error));
     }
     markSent(slug, chosen);
@@ -556,6 +563,17 @@ async function viewMoments(attempt = 0) {
   requestAnimationFrame(start);
 }
 
+function viewBlocked() {
+  setMeta('편지를 보낼 수 없어요');
+  render(
+    h('section', { class: 'card center' },
+      h('p', { class: 'big-emoji' }, '🚫'),
+      h('h1', { class: 'owner' }, '편지를 보낼 수 없어요'),
+      h('p', { class: 'muted' }, '이 브라우저는 운영 규칙에 따라 편지 보내기가 막혀 있어요.'),
+      h('a', { class: 'btn primary', href: '/', 'data-link': true }, 'DEAR IZ 홈으로')),
+  );
+}
+
 export function viewNotFound(title = '페이지를 찾을 수 없어요', desc = '주소를 다시 확인해 주세요.') {
   setMeta(title);
   render(
@@ -592,6 +610,7 @@ function playIntro() {
   setTimeout(close, reduceMotion ? 1800 : 4200);
 }
 
-startRolling();
+applySkin(getSkin(), { animate: false });
+startRolling(getSkin());
 playIntro();
 route();

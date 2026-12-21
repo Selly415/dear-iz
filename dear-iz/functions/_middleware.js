@@ -52,11 +52,7 @@ export async function onRequest(context) {
   } else if (/^\/add\/[A-Za-z0-9]{4,12}$/.test(path)) {
     noindex = true;
     title = 'DEAR IZ 🎁 친구 신청이 왔어요';
-    desc = '링크를 누르면 DEAR IZ에서 바로 친구가 될 수 있어요.';
-  } else if (/^\/join\/[A-Za-z0-9]{4,12}$/.test(path)) {
-    noindex = true;
-    title = 'DEAR IZ 🎁 그룹에 초대받았어요';
-    desc = '링크를 누르면 그룹에 들어가서 선물과 쪽지를 주고받을 수 있어요.';
+    desc = '링크를 누르면 DEAR IZ에서 바로 친구가 되고, 서로의 우체통에 편지를 쓸 수 있어요.';
   } else if (path !== '/') {
     noindex = true;
   }
