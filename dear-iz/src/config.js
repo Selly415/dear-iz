@@ -7,6 +7,7 @@ export const SUPABASE_KEY =
 
 // DB가 응답하기 전 화면에 쓰는 기본 공개 시각. 실제 기준은 DB의 app_config.reveal_at
 export const FALLBACK_REVEAL_AT = '2027-01-01T00:00:00+09:00';
+export const FALLBACK_CLOSE_AT = '2027-01-07T00:00:00+09:00';
 
 // IZ PALETTE — DB의 iz_palette 테이블과 같은 값 (색을 바꾸면 둘 다 바꾸세요)
 export const IZ_PALETTE = [

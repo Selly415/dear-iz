@@ -7,6 +7,7 @@
    - **이전 버전 스키마를 이미 실행했다면** `supabase-migration-02-one-letter.sql`만 추가로 실행 (한 브라우저당 편지 한 통)
    - 관리자 패널·공지·IZ FRIENDS를 쓰려면 `supabase-migration-03-admin-friends.sql`도 실행
    - 그 다음 `supabase-migration-04-moderation.sql` 실행 (그룹·선물 끄기, 욕설 감지·차단, 사용자별 통계)
+   - 그 다음 `supabase-migration-05-limits.sql` 실행 (우체통 200개·편지 1000통 제한, 1월 7일 닫기)
 2. Authentication → Sign In / Providers → **Allow anonymous sign-ins** 켜기
    (선택) 같은 화면의 CAPTCHA 보호를 켜면 익명 계정 남발을 막을 수 있어요
 
@@ -76,3 +77,10 @@ IZ PALETTE 색을 바꾸려면 `src/config.js`와 DB `iz_palette` 테이블을 �
 - 관리자는 편지 내용 없이 걸린 단어·보낸 이름·받는 우체통만 봄
 - "차단 + 편지 지우기" / "차단만" / "넘기기". 차단은 보낸 브라우저 단위 (시크릿 창·다른 기기는 따로)
 - 욕설 목록은 관리자 "설정"에서 더하고 뺄 수 있음
+
+## 한도 · 일정
+- 우체통 200개가 차면 새 우체통 만들기 막힘, 사이트 전체 편지 1000통이 차면 편지 보내기 막힘 (DB가 거절, 동시에 눌러도 안 넘침)
+- 공개 2027-01-01 00:00, 닫힘 2027-01-07 00:00 (한국 시간). 닫히면 IZ MOMENTS·편지 읽기 끝
+- 바꾸려면 SQL Editor에서:
+  `update app_config set mailbox_limit = 200, letter_limit = 1000, close_at = '2027-01-07 00:00:00+09';`
+  (7일 하루를 다 쓰고 닫으려면 close_at = '2027-01-08 00:00:00+09')

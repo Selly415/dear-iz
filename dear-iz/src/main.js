@@ -1,7 +1,7 @@
 import './style.css';
 import { sb } from './supabase.js';
 import { h, setMeta } from './dom.js';
-import { IZ_PALETTE, HEX, FALLBACK_REVEAL_AT } from './config.js';
+import { IZ_PALETTE, HEX, FALLBACK_REVEAL_AT, FALLBACK_CLOSE_AT } from './config.js';
 import { saveResultImage } from './share-image.js';
 import { startRolling } from './rolling.js';
 import { openDrawer, getSkin, applySkin } from './drawer.js';
@@ -129,9 +129,45 @@ function isRevealed(revealAt) {
   return Date.now() >= new Date(revealAt).getTime();
 }
 
-async function getRevealAt() {
-  const { data, error } = await sb.rpc('reveal_at');
-  return !error && data ? data : FALLBACK_REVEAL_AT;
+// 사이트 상태: 우체통·편지 수와 한도, 공개(1/1 0시)·닫힘(1/7 0시) 시각
+async function getStatus() {
+  const { data, error } = await sb.rpc('site_status');
+  const s = !error && data?.[0];
+  return s || { mailbox_count: 0, mailbox_limit: 200, letter_count: 0, letter_limit: 1000, reveal_at: FALLBACK_REVEAL_AT, close_at: FALLBACK_CLOSE_AT };
+}
+const isClosed = (closeAt) => !!closeAt && Date.now() >= new Date(closeAt).getTime();
+const mailboxFull = (s) => Number(s.mailbox_count) >= Number(s.mailbox_limit);
+const lettersFull = (s) => Number(s.letter_count) >= Number(s.letter_limit);
+// 한국 시간으로 "1월 7일 0시"
+const kst = (iso) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.month}월 ${p.day}일 ${Number(p.hour)}시`;
+};
+
+/** 1월 7일 0시가 지난 뒤 */
+function viewClosed() {
+  setMeta('올해의 DEAR IZ가 끝났어요');
+  render(
+    h('section', { class: 'hero' },
+      h('div', { class: 'hero-gift', 'aria-hidden': 'true' }, '🎁'),
+      h('h1', { class: 'brand' }, 'DEAR IZ'),
+      h('p', { class: 'lead' }, '올해의 DEAR IZ가 끝났어요.', h('br'), '함께해 줘서 고마워요. 내년 12월에 다시 만나요.')),
+    noticeBlock(),
+  );
+}
+
+/** 편지가 1000통이 차서 더 못 쓸 때 */
+function viewLettersFull(box, limit) {
+  setMeta('편지함이 가득 찼어요');
+  render(
+    h('section', { class: 'card center' },
+      h('p', { class: 'big-emoji' }, '📮'),
+      h('h1', { class: 'owner' }, '편지함이 가득 찼어요'),
+      h('p', { class: 'muted' }, `올해 DEAR IZ에 편지가 ${limit}통 모여서 더 이상 보낼 수 없어요.`, h('br'), `${box.title}의 우체통은 1월 1일 0시에 열려요.`),
+      countdown(box.reveal_at),
+      h('a', { class: 'btn primary', href: '/', 'data-link': true, style: { marginTop: '16px' } }, 'DEAR IZ 홈으로')),
+  );
 }
 
 async function getMailbox(slug) {
@@ -200,15 +236,28 @@ async function viewHome() {
   try {
     const box = await getMyBox();
     if (box) return viewMyBox(box);
-    const revealAt = await getRevealAt();
-    viewCreate(revealAt);
+    viewCreate(await getStatus());
   } catch (err) {
     errorView(err, viewHome);
   }
 }
 
-function viewCreate(revealAt) {
+function viewCreate(status) {
+  const revealAt = status.reveal_at;
   const notices = noticeBlock();
+  if (isClosed(status.close_at)) return viewClosed();
+  if (mailboxFull(status)) {
+    return render(
+      h('section', { class: 'hero' },
+        h('div', { class: 'hero-gift', 'aria-hidden': 'true' }, '🎁'),
+        h('h1', { class: 'brand' }, 'DEAR IZ'),
+        h('p', { class: 'lead' }, `우체통 ${status.mailbox_limit}개가 모두 만들어졌어요.`, h('br'), '새 우체통은 더 만들 수 없어요.')),
+      notices,
+      h('section', { class: 'card center' },
+        h('p', { class: 'muted' }, '친구에게 받은 우체통 링크로는 지금도 편지를 보낼 수 있어요.')),
+      friendsCta(),
+    );
+  }
   if (isRevealed(revealAt)) {
     return render(
       h('section', { class: 'hero' },
@@ -247,6 +296,7 @@ function viewCreate(revealAt) {
       const { data, error } = await sb.from('mailboxes').insert({ title }).select('id,slug,title').single();
       if (error) {
         if (error.code === '23505') return viewHome(); // 이미 이 브라우저에 우체통이 있음
+        if (/mailbox_limit/.test(error.message)) { toast('우체통이 모두 만들어져서 더 만들 수 없어요'); return viewHome(); }
         throw error;
       }
       viewMyBox(data, { fresh: true });
@@ -289,6 +339,7 @@ async function viewMyBox(box, { fresh = false } = {}) {
     return errorView(err, () => viewMyBox(box));
   }
   const revealAt = info?.reveal_at || FALLBACK_REVEAL_AT;
+  if (isClosed(info?.close_at)) return viewClosed();
   if (isRevealed(revealAt)) return nav('/moments', { replace: true });
 
   const url = shareUrl(box.slug);
@@ -345,15 +396,16 @@ async function viewMyBox(box, { fresh = false } = {}) {
 /* ------------------------------------------------------------------ */
 async function viewLetter(slug) {
   loading();
-  let box;
+  let box, status;
   try {
-    box = await getMailbox(slug);
+    [box, status] = await Promise.all([getMailbox(slug), getStatus()]);
   } catch (err) {
     return errorView(err, () => viewLetter(slug));
   }
   if (!box) return viewNotFound('우체통을 찾을 수 없어요', '링크가 정확한지 확인해 주세요.');
   setMeta(`Dear ${box.title}`);
 
+  if (isClosed(box.close_at)) return viewClosed();
   if (isRevealed(box.reveal_at)) {
     return render(
       h('section', { class: 'card center' },
@@ -366,6 +418,7 @@ async function viewLetter(slug) {
 
   const already = getSent(slug);
   if (already) return viewSent(box, slug, already.color, { already: true });
+  if (lettersFull(status)) return viewLettersFull(box, status.letter_limit);
 
   let chosen = null;
   const body = h('textarea', { id: 'body', maxlength: '1000', rows: '8', required: true, placeholder: '올해 고마웠던 순간, 하고 싶었던 말을 적어주세요' });
@@ -402,6 +455,7 @@ async function viewLetter(slug) {
       send.textContent = '편지 보내기';
       validate();
       if (error.code === '23505') { markSent(slug, chosen); return viewSent(box, slug, chosen, { already: true }); } // 이미 보냄
+      if (/letter_limit/.test(error.message)) return viewLettersFull(box, status.letter_limit); // 1000통 다 참
       if (error.code === '42501') {
         // 마감이 아니라면 관리자가 차단한 브라우저
         if (!isRevealed(box.reveal_at)) return viewBlocked();
@@ -468,6 +522,7 @@ async function viewMoments(attempt = 0) {
       );
     }
     info = await getMailbox(box.slug);
+    if (isClosed(info.close_at)) return viewClosed();
     if (!isRevealed(info.reveal_at)) return nav('/', { replace: true });
 
     const [l, p] = await Promise.all([
@@ -546,6 +601,9 @@ async function viewMoments(attempt = 0) {
         h('button', { class: 'btn', onclick: play }, '다시 보기'),
         h('button', { class: 'btn primary', onclick: () => saveResultImage({ title: box.title, top, palette: used, total }) }, '결과 이미지 저장')),
     ),
+    h('section', { class: 'card center close-note' },
+      h('p', { class: 'muted small' }, `IZ MOMENTS는 ${kst(info.close_at)}에 닫혀요. 그 전에 결과 이미지를 저장해 두세요.`),
+      countdown(info.close_at, () => viewClosed())),
     used.length > 0 && h('section', { class: 'card' },
       h('p', { class: 'eyebrow' }, 'IZ PALETTE'),
       bar,

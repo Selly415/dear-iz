@@ -12,7 +12,7 @@ const KEY = 'dear-iz:admin';
 export const getAdminToken = () => { try { return sessionStorage.getItem(KEY); } catch { return null; } };
 const setToken = (t) => { try { t ? sessionStorage.setItem(KEY, t) : sessionStorage.removeItem(KEY); } catch { /* 저장 불가 */ } };
 
-const fmt = (iso) => new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmt = (iso) => new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const isAuthError = (error) => /unauthorized/.test(error?.message || '');
 
 /** 헤더 ⚙️ 옆 빨간 점: 이 탭에서 관리자로 로그인했고, 확인 안 한 욕설 알림이 있을 때 */
@@ -35,6 +35,7 @@ export async function viewAdmin(tab = currentTab) {
 
   const calls = {
     stats: sb.rpc('admin_stats', { p_token: token }),
+    site: sb.rpc('site_status'),
     flags: tab === 'alerts' ? sb.rpc('admin_flags', { p_token: token }) : null,
     users: tab === 'users' ? sb.rpc('admin_users', { p_token: token }) : null,
     notices: tab === 'notices' ? sb.rpc('admin_notices', { p_token: token }) : null,
@@ -49,6 +50,7 @@ export async function viewAdmin(tab = currentTab) {
     return render(h('section', { class: 'card center' }, h('p', { class: 'muted' }, friendlyError(err)), h('button', { class: 'btn', onclick: () => viewAdmin(tab) }, '다시 시도')));
   }
   const s = results.stats.data?.[0] || {};
+  const site = results.site.data?.[0] || {};
   const open = Number(s.open_flags) || 0;
 
   const panes = {
@@ -61,10 +63,11 @@ export async function viewAdmin(tab = currentTab) {
   render(
     h('section', { class: 'card' },
       h('div', { class: 'me-row' },
-        h('div', null, h('p', { class: 'eyebrow' }, 'ADMIN'), h('h1', { class: 'owner' }, '관리자 패널')),
+        h('div', null, h('p', { class: 'eyebrow' }, 'ADMIN'), h('h1', { class: 'owner' }, '관리자 패널'),
+          site.close_at && h('p', { class: 'muted small' }, `공개 ${fmt(site.reveal_at)} · 닫힘 ${fmt(site.close_at)}`)),
         h('button', { class: 'btn small ghost', onclick: logout }, '로그아웃')),
       h('div', { class: 'stats four' },
-        stat('우체통', s.mailboxes), stat('FRIENDS', s.profiles), stat('편지', s.letters),
+        stat('우체통', s.mailboxes, false, site.mailbox_limit), stat('FRIENDS', s.profiles), stat('편지', s.letters, false, site.letter_limit),
         stat('욕설 알림', open, open > 0))),
     h('nav', { class: 'tabs four', role: 'tablist' },
       tabBtn('alerts', `알림${open ? ` ${open}` : ''}`, open > 0),
@@ -86,7 +89,13 @@ export async function viewAdmin(tab = currentTab) {
   }
 }
 
-const stat = (label, n, alert = false) => h('div', { class: `stat ${alert ? 'alert' : ''}` }, h('b', null, n ?? 0), h('span', null, label));
+const stat = (label, n, alert = false, limit = null) => {
+  const full = limit != null && Number(n) >= Number(limit);
+  return h('div', { class: `stat ${alert || full ? 'alert' : ''}` },
+    h('b', null, n ?? 0),
+    limit != null && h('small', { class: 'stat-limit' }, `/ ${limit}`),
+    h('span', null, full ? `${label} 가득` : label));
+};
 
 function act(token, fn, args, msg) {
   return async () => {
